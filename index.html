@@ -1,11 +1,13 @@
-# エンドレス3D焼きマシュマロ（高度物理演算搭載）
+# カメラレンズに水を投げつける3Dシミュレーター
 
 <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Endless 3D Marshmallow Roast - 高度物理演算マシュマロ焼き</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Camera Lens Water Splash</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
     * {
@@ -14,1628 +16,959 @@
       padding: 0;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
     }
 
-    body {
-      min-height: 100vh;
-      background: #030202;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
       color: #f8fafc;
       overflow: hidden;
+      position: fixed;
+      inset: 0;
+      touch-action: none;
     }
 
-    #bonfireCanvas {
+    /* WebGLへテクスチャとして渡すための非表示カメラ映像要素（iOS Safari対応のplaysinline必須） */
+    #cameraVideo {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    #waterCanvas {
       position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
       display: block;
-      z-index: 0;
-      cursor: none;
-    }
-
-    /* 上部HUD（スコア・連続パーフェクト・ランク） */
-    .hud-top {
-      position: fixed;
-      top: 18px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 3;
-      width: calc(100% - 32px);
-      max-width: 680px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      pointer-events: none;
-    }
-
-    .hud-card {
-      background: rgba(18, 10, 6, 0.65);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(251, 146, 60, 0.25);
-      border-radius: 18px;
-      padding: 10px 16px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.75);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      min-width: 105px;
-    }
-
-    .hud-label {
-      font-size: 0.65rem;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: #a8a29e;
-      margin-bottom: 2px;
-    }
-
-    .hud-value {
-      font-size: 1.25rem;
-      font-weight: 800;
-      color: #fed7aa;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .hud-value.combo {
-      color: #fbbf24;
-    }
-
-    /* マシュマロ温度＆融解ゲージ（左サイド） */
-    .thermal-panel {
-      position: fixed;
-      left: 20px;
-      top: 50%;
-      transform: translateY(-50%);
-      z-index: 3;
-      background: rgba(16, 9, 6, 0.65);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 22px;
-      padding: 14px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      pointer-events: none;
-      width: 74px;
-      align-items: center;
-    }
-
-    .meter-group {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 5px;
-      width: 100%;
-    }
-
-    .meter-title {
-      font-size: 0.62rem;
-      font-weight: 700;
-      color: #d6d3d1;
-      text-align: center;
-      line-height: 1.2;
-    }
-
-    .meter-bar-bg {
-      width: 12px;
-      height: 95px;
-      background: rgba(0, 0, 0, 0.65);
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      overflow: hidden;
-      display: flex;
-      align-items: flex-end;
-      position: relative;
-    }
-
-    /* 黄金色のベストゾーン表示 */
-    .sweet-spot {
-      position: absolute;
-      bottom: 62%;
-      height: 22%;
-      left: 0;
-      right: 0;
-      background: rgba(251, 191, 36, 0.35);
-      border-top: 1px dashed #fbbf24;
-      border-bottom: 1px dashed #fbbf24;
       z-index: 1;
+      touch-action: none;
     }
 
-    .meter-fill {
-      width: 100%;
-      height: 0%;
-      border-radius: 999px;
-      transition: height 0.08s linear;
-    }
-
-    #roastFill {
-      background: linear-gradient(to top, #fef3c7, #f59e0b 65%, #dc2626 88%, #1c1917 100%);
-    }
-
-    #meltFill {
-      background: linear-gradient(to top, #38bdf8, #fb923c 70%, #ef4444 100%);
-    }
-
-    .meter-pct {
-      font-size: 0.68rem;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      color: #fed7aa;
-    }
-
-    /* 中央の評価ポップアップ演出 */
-    .result-banner {
+    /* 最初のカメラ＆音声許可オーバーレイ（タップ後に完全消滅） */
+    .permission-gate {
       position: fixed;
-      top: 32%;
-      left: 50%;
-      transform: translate(-50%, -50%) scale(0.8);
-      z-index: 5;
-      text-align: center;
-      pointer-events: none;
-      opacity: 0;
-      transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-    }
-
-    .result-banner.show {
-      opacity: 1;
-      transform: translate(-50%, -50%) scale(1);
-    }
-
-    .result-rank {
-      font-size: 2.3rem;
-      font-weight: 900;
-      letter-spacing: 0.06em;
-      text-shadow: 0 6px 25px rgba(0, 0, 0, 0.95);
-    }
-
-    .result-detail {
-      font-size: 0.92rem;
-      font-weight: 600;
-      color: #f5f5f4;
-      background: rgba(0, 0, 0, 0.72);
-      padding: 6px 16px;
-      border-radius: 999px;
-      margin-top: 6px;
-      display: inline-block;
-      border: 1px solid rgba(255, 255, 255, 0.15);
-    }
-
-    /* 操作ガイド＆下部コントロールバー */
-    .dock-wrapper {
-      position: fixed;
-      bottom: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 3;
-      width: calc(100% - 32px);
-      max-width: 620px;
-    }
-
-    .guide-strip {
-      text-align: center;
-      font-size: 0.72rem;
-      color: rgba(254, 215, 170, 0.85);
-      margin-bottom: 8px;
-      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
-      letter-spacing: 0.03em;
-    }
-
-    .control-dock {
-      background: rgba(16, 9, 6, 0.68);
+      inset: 0;
+      z-index: 10;
+      background: rgba(4, 12, 20, 0.82);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(251, 146, 60, 0.25);
-      border-radius: 26px;
-      padding: 14px 18px;
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.92);
       display: flex;
       flex-direction: column;
-      gap: 12px;
-    }
-
-    .action-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .btn-action {
-      flex: 1;
-      height: 44px;
-      border-radius: 14px;
-      background: rgba(255, 255, 255, 0.07);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #e7e5e4;
-      font-size: 0.78rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
       justify-content: center;
       align-items: center;
-      gap: 5px;
-      transition: all 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+      gap: 16px;
+      padding: 24px;
+      text-align: center;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
     }
 
-    .btn-action:hover {
-      background: rgba(251, 146, 60, 0.22);
-      border-color: rgba(251, 146, 60, 0.5);
-      color: #ffffff;
-      transform: translateY(-2px);
+    .permission-gate.dismissed {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
     }
 
-    .btn-action:active {
-      transform: scale(0.95);
-    }
-
-    .btn-action.eat-btn {
-      background: linear-gradient(135deg, #f59e0b, #ea580c);
-      border: none;
-      color: #ffffff;
-      box-shadow: 0 6px 18px rgba(245, 158, 11, 0.45);
-    }
-
-    .btn-action.active {
-      background: rgba(251, 146, 60, 0.25);
-      border-color: rgba(251, 146, 60, 0.6);
-      color: #fed7aa;
-    }
-
-    .sliders-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px;
-    }
-
-    .slider-box {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .slider-header {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.68rem;
-      color: #a8a29e;
-    }
-
-    input[type="range"] {
-      -webkit-appearance: none;
-      width: 100%;
-      height: 5px;
+    .start-btn {
+      padding: 18px 36px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.14);
-      outline: none;
+      border: 1px solid rgba(125, 211, 252, 0.5);
+      background: rgba(14, 116, 144, 0.45);
+      color: #e0f2fe;
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
       cursor: pointer;
+      box-shadow:
+        0 15px 40px rgba(0, 0, 0, 0.85),
+        0 0 28px rgba(56, 189, 248, 0.3);
+      transition: transform 0.15s ease, background 0.2s ease;
+      touch-action: manipulation;
     }
 
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: #fed7aa;
-      box-shadow: 0 0 10px rgba(249, 115, 22, 0.9);
-      cursor: pointer;
+    .start-btn:active {
+      transform: scale(0.94);
+      background: rgba(56, 189, 248, 0.55);
     }
 
-    @media (max-width: 540px) {
-      .thermal-panel {
-        left: 10px;
-        padding: 10px 8px;
-        width: 60px;
-      }
-      .meter-bar-bg {
-        height: 70px;
-      }
-      .btn-action {
-        font-size: 0.72rem;
-        padding: 0 4px;
-      }
+    .status-note {
+      font-size: 0.82rem;
+      color: #94a3b8;
+      max-width: 300px;
+      line-height: 1.5;
     }
   </style>
 </head>
 <body>
 
-  <canvas id="bonfireCanvas"></canvas>
+  <video id="cameraVideo" autoplay playsinline muted></video>
+  <canvas id="waterCanvas"></canvas>
 
-  <!-- 上部スコアHUD -->
-  <div class="hud-top">
-    <div class="hud-card">
-      <span class="hud-label">Score</span>
-      <span class="hud-value" id="scoreVal">0</span>
-    </div>
-    <div class="hud-card">
-      <span class="hud-label">Golden Combo</span>
-      <span class="hud-value combo" id="comboVal">0</span>
-    </div>
-    <div class="hud-card">
-      <span class="hud-label">Roasted</span>
-      <span class="hud-value" id="countVal">0 個</span>
-    </div>
-  </div>
-
-  <!-- 左サイド：熱伝導＆融解物理ゲージ -->
-  <div class="thermal-panel">
-    <div class="meter-group">
-      <span class="meter-title">焼き加減<br>平均</span>
-      <div class="meter-bar-bg">
-        <div class="sweet-spot" title="黄金ベストゾーン"></div>
-        <div class="meter-fill" id="roastFill"></div>
-      </div>
-      <span class="meter-pct" id="roastPct">0%</span>
-    </div>
-
-    <div class="meter-group">
-      <span class="meter-title">芯の軟化<br>(落下危険)</span>
-      <div class="meter-bar-bg">
-        <div class="meter-fill" id="meltFill"></div>
-      </div>
-      <span class="meter-pct" id="meltPct">0%</span>
-    </div>
-  </div>
-
-  <!-- 食べ頃＆物理結果ポップアップ -->
-  <div class="result-banner" id="resultBanner">
-    <div class="result-rank" id="resultRank">GOLDEN PERFECT!</div>
-    <div class="result-detail" id="resultDetail">外カリッ・中トロッ！焼きムラ 3% (+1200 pt)</div>
-  </div>
-
-  <!-- 下部操作パネル -->
-  <div class="dock-wrapper">
-    <div class="guide-strip">
-      🖱️ マウス移動：炎との距離調整 ｜ 🎡 ホイール / クリック長押し：枝を回転して均一に焼く ｜ ⌨️ Space：食べる！
-    </div>
-    <div class="control-dock">
-      <div class="action-row">
-        <button class="btn-action eat-btn" id="eatBtn">
-          <span>😋</span> パクッと食べる (Space)
-        </button>
-        <button class="btn-action" id="spinBtn">
-          <span>🔄</span> くるくる回す
-        </button>
-        <button class="btn-action" id="addLogBtn">
-          <span>🪵</span> 薪をくべる
-        </button>
-        <button class="btn-action" id="soundBtn">
-          <span id="soundIcon">🔇</span> <span id="soundText">焚き火音</span>
-        </button>
-      </div>
-
-      <div class="sliders-row">
-        <div class="slider-box">
-          <div class="slider-header">
-            <span>🔥 焚き火の火力</span>
-            <span id="fireLevelLabel">65%</span>
-          </div>
-          <input type="range" id="fireSlider" min="0.25" max="1.5" step="0.01" value="0.65">
-        </div>
-
-        <div class="slider-box">
-          <div class="slider-header">
-            <span>🔊 環境音・焼ける音</span>
-            <span id="volLabel">40%</span>
-          </div>
-          <input type="range" id="volSlider" min="0" max="1" step="0.01" value="0.40">
-        </div>
-      </div>
-    </div>
+  <!-- 最初だけ表示されるカメラ＆音声許可ボタン -->
+  <div class="permission-gate" id="permissionGate">
+    <button class="start-btn" id="enableBtn">📷 開始（カメラと音を有効化）</button>
+    <p class="status-note" id="gateNote">カメラ映像のレンズに水を投げつけて遊べます</p>
   </div>
 
   <script>
     // ==========================================
-    // 1. Web Audio API（焚き火音＋マシュマロが焼けるジュー音・落下音・食べる音）
+    // 1. Web Audio API（レンズに水が当たる「バシャッ！ピチャッ…チュルッ…」音響合成）
     // ==========================================
     let audioCtx = null;
     let masterGain = null;
-    let sizzleGain = null;
-    let isSoundOn = false;
-    let crackleTimer = null;
+    let isSessionReady = false;
 
-    function initAudio() {
-      if (audioCtx) return;
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      audioCtx = new AudioContext();
-
-      masterGain = audioCtx.createGain();
-      masterGain.gain.value = parseFloat(document.getElementById('volSlider').value);
-      masterGain.connect(audioCtx.destination);
-
-      // 1) 焚き火の低い燃焼音（ブラウンノイズ）
-      const bufferSize = audioCtx.sampleRate * 3;
-      const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-      const output = noiseBuffer.getChannelData(0);
-      let lastOut = 0.0;
-      for (let i = 0; i < bufferSize; i++) {
-        const white = Math.random() * 2 - 1;
-        output[i] = (lastOut + (0.02 * white)) / 1.02;
-        lastOut = output[i];
-        output[i] *= 3.5;
+    function initAndUnlockAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.65;
+        masterGain.connect(audioCtx.destination);
       }
-
-      const roarSource = audioCtx.createBufferSource();
-      roarSource.buffer = noiseBuffer;
-      roarSource.loop = true;
-
-      const roarFilter = audioCtx.createBiquadFilter();
-      roarFilter.type = 'lowpass';
-      roarFilter.frequency.value = 165;
-
-      const roarGain = audioCtx.createGain();
-      roarGain.gain.value = 0.4;
-
-      roarSource.connect(roarFilter);
-      roarFilter.connect(roarGain);
-      roarGain.connect(masterGain);
-      roarSource.start();
-
-      // 2) マシュマロの糖分が焦げる「チリチリ・ジュワ〜」音（高周波バンドパスノイズ）
-      const sizzleBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 2, audioCtx.sampleRate);
-      const sData = sizzleBuf.getChannelData(0);
-      for (let i = 0; i < sData.length; i++) {
-        sData[i] = (Math.random() > 0.75) ? (Math.random() * 2 - 1) : 0;
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
       }
-      const sizzleSrc = audioCtx.createBufferSource();
-      sizzleSrc.buffer = sizzleBuf;
-      sizzleSrc.loop = true;
-
-      const sizzleFilter = audioCtx.createBiquadFilter();
-      sizzleFilter.type = 'bandpass';
-      sizzleFilter.frequency.value = 4200;
-      sizzleFilter.Q.value = 2.2;
-
-      sizzleGain = audioCtx.createGain();
-      sizzleGain.gain.value = 0.0;
-
-      sizzleSrc.connect(sizzleFilter);
-      sizzleFilter.connect(sizzleGain);
-      sizzleGain.connect(masterGain);
-      sizzleSrc.start();
-
-      // 3) 薪の爆ぜるパチパチ音
-      function scheduleCrackle() {
-        if (!isSoundOn) return;
-        const firePower = parseFloat(document.getElementById('fireSlider').value);
-        const nextDelay = (85 + Math.random() * 520) / Math.max(0.4, firePower);
-        crackleTimer = setTimeout(() => {
-          if (isSoundOn) {
-            triggerPopSound(firePower);
-            if (Math.random() < 0.35) {
-              setTimeout(() => isSoundOn && triggerPopSound(firePower * 0.8), 45 + Math.random() * 70);
-            }
-          }
-          scheduleCrackle();
-        }, nextDelay);
-      }
-      scheduleCrackle();
-    }
-
-    function triggerPopSound(intensity = 1.0) {
-      if (!audioCtx || audioCtx.state !== 'running') return;
-      const now = audioCtx.currentTime;
-      const duration = 0.014 + Math.random() * 0.036;
-      const popBuf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * duration), audioCtx.sampleRate);
-      const data = popBuf.getChannelData(0);
-      for (let i = 0; i < data.length; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2.6);
-      }
+      // iOS/iPad Safari用アンロック
+      const buf = audioCtx.createBuffer(1, 1, 22050);
       const src = audioCtx.createBufferSource();
-      src.buffer = popBuf;
-      const filter = audioCtx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 850 + Math.random() * 2800;
-      filter.Q.value = 1.6 + Math.random() * 3.2;
-      const gain = audioCtx.createGain();
-      gain.gain.setValueAtTime((0.28 + Math.random() * 0.55) * Math.min(1.4, intensity), now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(masterGain);
-      src.start(now);
+      src.buffer = buf;
+      src.connect(audioCtx.destination);
+      if (src.start) src.start(0);
     }
 
-    // 効果音（食べる音・落とした音）
-    function playGameSfx(type) {
-      if (!audioCtx || !isSoundOn || audioCtx.state !== 'running') return;
+    // レンズに水が激突するリアルな「バシャッ！ピチャピチャッ！」音
+    function playWaterSplashSound(intensity = 1.0) {
+      if (!isSessionReady || !audioCtx || audioCtx.state !== 'running') return;
       const now = audioCtx.currentTime;
-      const osc = audioCtx.createOscillator();
+
+      // 1) 水しぶきの飛沫ノイズ（バンドパス＋ハイシェルフで透明感のある水音に）
+      const dur = 0.28 + Math.random() * 0.1;
+      const sampleCount = Math.floor(audioCtx.sampleRate * dur);
+      const buf = audioCtx.createBuffer(1, sampleCount, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+
+      for (let i = 0; i < sampleCount; i++) {
+        const tNorm = i / sampleCount;
+        const env = Math.pow(1 - tNorm, 1.8);
+        const droplet = Math.random() > 0.94 ? (Math.random() * 2.2 - 1.1) : 0;
+        data[i] = ((Math.random() * 2 - 1) * 0.6 + droplet) * env;
+      }
+
+      const noiseSrc = audioCtx.createBufferSource();
+      noiseSrc.buffer = buf;
+
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1600, now);
+      bp.frequency.exponentialRampToValueAtTime(680, now + 0.12);
+      bp.frequency.exponentialRampToValueAtTime(2200, now + dur);
+      bp.Q.value = 2.2;
+
       const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.01, now);
+      gain.gain.linearRampToValueAtTime(0.75 * intensity, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
-      if (type === 'perfect') {
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(523.25, now);
-        osc.frequency.setValueAtTime(659.25, now + 0.08);
-        osc.frequency.setValueAtTime(783.99, now + 0.16);
-        osc.frequency.setValueAtTime(1046.5, now + 0.24);
-        gain.gain.setValueAtTime(0.35, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-        osc.connect(gain);
-        gain.connect(masterGain);
-        osc.start(now);
-        osc.stop(now + 0.55);
-      } else if (type === 'eat') {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(320, now);
-        osc.frequency.exponentialRampToValueAtTime(540, now + 0.15);
-        gain.gain.setValueAtTime(0.28, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        osc.connect(gain);
-        gain.connect(masterGain);
-        osc.start(now);
-        osc.stop(now + 0.22);
-      } else if (type === 'drop') {
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(220, now);
-        osc.frequency.exponentialRampToValueAtTime(65, now + 0.35);
-        gain.gain.setValueAtTime(0.3, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-        osc.connect(gain);
-        gain.connect(masterGain);
-        osc.start(now);
-        osc.stop(now + 0.4);
+      noiseSrc.connect(bp);
+      bp.connect(gain);
+      gain.connect(masterGain);
+      noiseSrc.start(now);
+
+      // 2) レンズ面に水が当たる「ボチャッ」という低い衝撃音
+      const subOsc = audioCtx.createOscillator();
+      const subGain = audioCtx.createGain();
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(190 + Math.random() * 50, now);
+      subOsc.frequency.exponentialRampToValueAtTime(65, now + 0.12);
+
+      subGain.gain.setValueAtTime(0.45 * intensity, now);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+      subOsc.connect(subGain);
+      subGain.connect(masterGain);
+      subOsc.start(now);
+      subOsc.stop(now + 0.14);
+
+      // 3) 飛び散った水滴が跳ねる「ピチャン…ポチャン…」余韻
+      const dropCount = 3 + Math.floor(Math.random() * 4);
+      for (let d = 0; d < dropCount; d++) {
+        const delay = 0.05 + d * 0.045 + Math.random() * 0.03;
+        const dOsc = audioCtx.createOscillator();
+        const dGain = audioCtx.createGain();
+        dOsc.type = 'sine';
+        const fStart = 550 + Math.random() * 650;
+        dOsc.frequency.setValueAtTime(fStart, now + delay);
+        dOsc.frequency.exponentialRampToValueAtTime(fStart * 2.1, now + delay + 0.045);
+
+        dGain.gain.setValueAtTime(0.16 * intensity, now + delay);
+        dGain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.05);
+
+        dOsc.connect(dGain);
+        dGain.connect(masterGain);
+        dOsc.start(now + delay);
+        dOsc.stop(now + delay + 0.055);
       }
     }
 
-    // ==========================================
-    // 2. プロシージャル木目＆マシュマロ焦げ目テクスチャ
-    // ==========================================
-    let barkTextures, woodEndTextures;
+    // 指でレンズ上の水滴を拭う時の「キュッ…ピチャ…」音
+    let lastWipeSoundTime = 0;
+    function playWaterWipeSound(speedFactor = 1.0) {
+      if (!isSessionReady || !audioCtx || audioCtx.state !== 'running') return;
+      const nowMs = performance.now();
+      if (nowMs - lastWipeSoundTime < 95) return;
+      lastWipeSoundTime = nowMs;
 
-    function createWoodTextures() {
-      const barkCanvas = document.createElement('canvas');
-      barkCanvas.width = 256; barkCanvas.height = 256;
-      const bCtx = barkCanvas.getContext('2d');
+      const now = audioCtx.currentTime;
+      const dur = 0.08 + Math.random() * 0.04;
 
-      const bumpCanvas = document.createElement('canvas');
-      bumpCanvas.width = 256; bumpCanvas.height = 256;
-      const bmpCtx = bumpCanvas.getContext('2d');
+      const osc = audioCtx.createOscillator();
+      const oGain = audioCtx.createGain();
+      osc.type = 'sine';
+      const pitch = 420 + Math.random() * 380;
+      osc.frequency.setValueAtTime(pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(pitch * 1.65, now + dur);
 
-      const emCanvas = document.createElement('canvas');
-      emCanvas.width = 256; emCanvas.height = 256;
-      const emCtx = emCanvas.getContext('2d');
+      oGain.gain.setValueAtTime(0.12 * Math.min(1.3, speedFactor), now);
+      oGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
-      bCtx.fillStyle = '#261710'; bCtx.fillRect(0, 0, 256, 256);
-      bmpCtx.fillStyle = '#777777'; bmpCtx.fillRect(0, 0, 256, 256);
-      emCtx.fillStyle = '#000000'; emCtx.fillRect(0, 0, 256, 256);
-
-      for (let i = 0; i < 240; i++) {
-        const x = Math.random() * 256;
-        const y = Math.random() * 256;
-        const w = 1.5 + Math.random() * 3.5;
-        const h = 30 + Math.random() * 110;
-        const deep = Math.random() > 0.45;
-        bCtx.fillStyle = deep ? 'rgba(10, 6, 4, 0.7)' : 'rgba(65, 45, 32, 0.45)';
-        bmpCtx.fillStyle = deep ? 'rgba(20, 20, 20, 0.75)' : 'rgba(220, 220, 220, 0.5)';
-        bCtx.fillRect(x, y, w, h);
-        bmpCtx.fillRect(x, y, w, h);
-
-        if (deep && Math.random() > 0.35) {
-          const grad = emCtx.createLinearGradient(0, 0, 0, 256);
-          grad.addColorStop(0.2, 'rgba(0,0,0,0)');
-          grad.addColorStop(0.5, 'rgba(255, 95, 10, 0.95)');
-          grad.addColorStop(0.8, 'rgba(0,0,0,0)');
-          emCtx.fillStyle = grad;
-          emCtx.fillRect(x, y, Math.max(1, w * 0.5), h * 0.8);
-        }
-      }
-
-      const endCanvas = document.createElement('canvas');
-      endCanvas.width = 128; endCanvas.height = 128;
-      const eCtx = endCanvas.getContext('2d');
-      eCtx.fillStyle = '#8c5a32'; eCtx.fillRect(0, 0, 128, 128);
-      for (let r = 60; r > 4; r -= 4) {
-        eCtx.beginPath();
-        eCtx.arc(64, 64, r, 0, Math.PI * 2);
-        eCtx.strokeStyle = (r % 8 === 0) ? 'rgba(48, 26, 12, 0.65)' : 'rgba(168, 114, 68, 0.35)';
-        eCtx.lineWidth = 1.8;
-        eCtx.stroke();
-      }
-
-      const gCanvas = document.createElement('canvas');
-      gCanvas.width = 256; gCanvas.height = 256;
-      const gCtx = gCanvas.getContext('2d');
-      gCtx.fillStyle = '#16110d'; gCtx.fillRect(0, 0, 256, 256);
-      for (let i = 0; i < 3000; i++) {
-        gCtx.fillStyle = Math.random() > 0.5 ? 'rgba(38, 28, 20, 0.5)' : 'rgba(10, 8, 6, 0.6)';
-        gCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-      }
-      const groundMap = new THREE.CanvasTexture(gCanvas);
-      groundMap.wrapS = THREE.RepeatWrapping; groundMap.wrapT = THREE.RepeatWrapping;
-      groundMap.repeat.set(8, 8);
-
-      return {
-        barkMap: new THREE.CanvasTexture(barkCanvas),
-        bumpMap: new THREE.CanvasTexture(bumpCanvas),
-        emissiveMap: new THREE.CanvasTexture(emCanvas),
-        endMap: new THREE.CanvasTexture(endCanvas),
-        groundMap
-      };
-    }
-
-    function createLogMesh(length = 1.75, radius = 0.125) {
-      const group = new THREE.Group();
-      const geo = new THREE.CylinderGeometry(radius * 0.92, radius * 1.05, length, 8, 6, false);
-      const pos = geo.attributes.position;
-      const seed = Math.random() * 100;
-      for (let i = 0; i < pos.count; i++) {
-        let vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
-        const angle = Math.atan2(vz, vx);
-        const knot = Math.sin(vy * 4.5 + seed) * 0.012;
-        vx += Math.cos(angle) * knot;
-        vz += Math.sin(angle) * knot;
-        pos.setXYZ(i, vx, vy, vz);
-      }
-      geo.computeVertexNormals();
-
-      const barkMat = new THREE.MeshStandardMaterial({
-        map: barkTextures.barkMap,
-        bumpMap: barkTextures.bumpMap,
-        bumpScale: 0.03,
-        emissive: new THREE.Color(0xff4500),
-        emissiveMap: barkTextures.emissiveMap,
-        emissiveIntensity: 0.85,
-        roughness: 0.92
-      });
-      const endMat = new THREE.MeshStandardMaterial({ map: woodEndTextures, roughness: 0.88 });
-      const mesh = new THREE.Mesh(geo, [barkMat, endMat, endMat]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.userData.barkMaterial = barkMat;
-      group.add(mesh);
-      return group;
+      osc.connect(oGain);
+      oGain.connect(masterGain);
+      osc.start(now);
+      osc.stop(now + dur);
     }
 
     // ==========================================
-    // 3. 高度物理演算マシュマロ＆弾性木枝システム
+    // 2. カメラ映像の取得＆フォールバック（カメラ拒否・PC未接続時は美しい背景パターンを生成）
     // ==========================================
-    let scene, camera, renderer;
-    let flamePlanes = [], flameMaterials = [];
-    let fireLight, coalBed;
-    let emberParticles, emberVelocities = [];
-    let mallowSmokeParticles, mallowSmokeVel = [];
-    let logsGroup, fallingLogs = [];
-    let fireIntensity = 0.65;
-    let targetFireIntensity = 0.65;
+    const videoEl = document.getElementById('cameraVideo');
+    let cameraTexture = null;
+    let isFrontCamera = false;
+    let usingFallbackBg = false;
 
-    // 串（木の枝）＆マシュマロ物理オブジェクト
-    let stickPivot, stickMesh, marshmallowMesh, marshmallowGeo;
-    let baseMallowVertices = [];
-    let vertexHeatGrid = []; // 各頂点の焼き加減 (0.0=生白 -> 0.72=黄金色 -> 1.0=黒焦げ)
-    let coreMeltLevel = 0.0; // 芯の軟化度 (0.0 -> 1.0 で串から滑り落ちる)
-    let isMarshFlaming = false; // マシュマロ自体が着火して燃えている状態
+    function createFallbackCanvasTexture() {
+      const fbCanvas = document.createElement('canvas');
+      fbCanvas.width = 1024;
+      fbCanvas.height = 1024;
+      const ctx = fbCanvas.getContext('2d');
 
-    // 2次バネ・ダンパー物理（手の動きに遅れてしなる木の枝とマシュマロの慣性揺れ）
-    const stickPhysics = {
-      targetPos: new THREE.Vector3(1.4, 1.35, 1.6),
-      currentPos: new THREE.Vector3(1.4, 1.35, 1.6),
-      velocity: new THREE.Vector3(0, 0, 0),
-      rollAngle: 0,
-      rollVelocity: 0,
-      flexAngleX: 0,
-      flexVelX: 0,
-      flexAngleY: 0,
-      flexVelY: 0
-    };
+      const grad = ctx.createLinearGradient(0, 0, 1024, 1024);
+      grad.addColorStop(0, '#0f172a');
+      grad.addColorStop(0.45, '#1e3a8a');
+      grad.addColorStop(1, '#0284c7');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1024, 1024);
 
-    // 落下したマシュマロの物理剛体（重力・バウンド・転がり）
-    let droppedMallows = [];
-    let isRespawning = false;
-    let respawnTimer = 0;
-
-    // ゲームスコア状態
-    let totalScore = 0;
-    let goldenCombo = 0;
-    let roastedCount = 0;
-    let isMouseDown = false;
-
-    function initGame3D() {
-      const canvas = document.getElementById('bonfireCanvas');
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
-
-      scene = new THREE.Scene();
-      scene.fog = new THREE.FogExp2(0x050404, 0.072);
-
-      // 焚き火を目の前に構える一人称視点カメラ
-      camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 60);
-      camera.position.set(0, 2.15, 4.35);
-      camera.lookAt(0, 0.85, 0);
-
-      const textures = createWoodTextures();
-      barkTextures = textures;
-      woodEndTextures = textures.endMap;
-
-      // ライティング
-      const moonAmbient = new THREE.HemisphereLight(0x283548, 0x1a0d08, 0.55);
-      scene.add(moonAmbient);
-
-      fireLight = new THREE.PointLight(0xff6b1a, 3.6, 18);
-      fireLight.position.set(0, 1.05, 0);
-      fireLight.castShadow = true;
-      fireLight.shadow.mapSize.width = 1024;
-      fireLight.shadow.mapSize.height = 1024;
-      fireLight.shadow.bias = -0.002;
-      scene.add(fireLight);
-
-      // 大地
-      const ground = new THREE.Mesh(
-        new THREE.CircleGeometry(28, 48),
-        new THREE.MeshStandardMaterial({ map: textures.groundMap, bumpMap: textures.groundMap, bumpScale: 0.04, roughness: 0.95 })
-      );
-      ground.rotation.x = -Math.PI / 2;
-      ground.receiveShadow = true;
-      scene.add(ground);
-
-      // 石サークル
-      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x332e2b, roughness: 0.9 });
-      for (let i = 0; i < 15; i++) {
-        const angle = (i / 15) * Math.PI * 2;
-        const dist = 1.48 + Math.sin(i * 3.7) * 0.08;
-        const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 1), stoneMat);
-        stone.position.set(Math.cos(angle) * dist, 0.11, Math.sin(angle) * dist);
-        stone.scale.set(1.15, 0.72, 0.95);
-        stone.castShadow = true;
-        stone.receiveShadow = true;
-        scene.add(stone);
+      // 屈折の歪みが分かりやすいように柔らかな光のボケ円を描画
+      for (let i = 0; i < 36; i++) {
+        const x = (Math.sin(i * 19.3) * 0.5 + 0.5) * 1024;
+        const y = (Math.cos(i * 27.7) * 0.5 + 0.5) * 1024;
+        const r = 40 + (i % 5) * 35;
+        const bGrad = ctx.createRadialGradient(x, y, 0, x, y, r);
+        bGrad.addColorStop(0, 'rgba(255, 255, 255, 0.35)');
+        bGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = bGrad;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // 熾火の炉床
-      const coalMat = new THREE.MeshStandardMaterial({
-        color: 0x140c0a,
-        map: textures.barkMap,
-        emissive: 0xd93008,
-        emissiveMap: textures.emissiveMap,
-        emissiveIntensity: 1.15,
-        roughness: 0.95
-      });
-      coalBed = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.32, 0.1, 32), coalMat);
-      coalBed.position.y = 0.04;
-      coalBed.receiveShadow = true;
-      scene.add(coalBed);
-
-      // 組まれた薪
-      logsGroup = new THREE.Group();
-      scene.add(logsGroup);
-      const initialLogs = [
-        { pos: [0.14, 0.28, 0.18], rot: [0.48, 0.25, 0.62], len: 1.85, rad: 0.13 },
-        { pos: [-0.18, 0.30, -0.12], rot: [-0.52, 1.45, -0.58], len: 1.9, rad: 0.135 },
-        { pos: [0.15, 0.35, -0.20], rot: [0.56, 2.55, 0.52], len: 1.8, rad: 0.12 },
-        { pos: [-0.20, 0.24, 0.22], rot: [-0.42, -0.82, -0.68], len: 1.75, rad: 0.125 },
-        { pos: [0.02, 0.42, 0.04], rot: [0.64, 0.95, 0.18], len: 1.7, rad: 0.115 }
-      ];
-      initialLogs.forEach(cfg => {
-        const log = createLogMesh(cfg.len, cfg.rad);
-        log.position.set(...cfg.pos);
-        log.rotation.set(...cfg.rot);
-        logsGroup.add(log);
-      });
-
-      // 立体炎シェーダー
-      const flameVertexShader = `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `;
-      const flameFragmentShader = `
-        uniform float uTime;
-        uniform float uIntensity;
-        uniform float uSeed;
-        varying vec2 vUv;
-
-        float hash(vec2 p) {
-          p = fract(p * vec2(127.1, 311.7));
-          p += dot(p, p + 34.23);
-          return fract(p.x * p.y);
-        }
-        float noise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-        float fbm(vec2 p) {
-          float v = 0.0; float a = 0.55;
-          for (int i = 0; i < 4; i++) {
-            v += a * noise(p);
-            p = p * 2.18 + vec2(0.0, -uTime * 2.25);
-            a *= 0.5;
-          }
-          return v;
-        }
-        void main() {
-          vec2 uv = vUv;
-          float sway = sin(uv.y * 6.5 - uTime * 4.8 + uSeed) * 0.14 * uv.y;
-          vec2 p = vec2((uv.x - 0.5 + sway) * 3.3, uv.y * 3.1 - uTime * 1.75 + uSeed);
-          float n = fbm(p);
-          float widthMask = 1.0 - pow(abs(uv.x - 0.5) * 2.35, 1.55);
-          float heightMask = smoothstep(0.0, 0.14, uv.y) * smoothstep(1.0, 0.14, uv.y);
-          float shape = widthMask * heightMask;
-          float flame = (n * 1.48 + shape * 0.82) * shape * (0.75 + uIntensity * 0.55) - uv.y * 0.43;
-          if (flame < 0.08) discard;
-
-          vec3 color = mix(vec3(0.82, 0.11, 0.01), vec3(1.00, 0.44, 0.04), smoothstep(0.10, 0.38, flame));
-          color = mix(color, vec3(1.00, 0.84, 0.28), smoothstep(0.38, 0.68, flame));
-          color = mix(color, vec3(1.00, 0.98, 0.85), smoothstep(0.68, 0.95, flame));
-          gl_FragColor = vec4(color, smoothstep(0.08, 0.32, flame) * 0.92);
-        }
-      `;
-
-      const planeGeo = new THREE.PlaneGeometry(2.15, 2.75);
-      for (let i = 0; i < 4; i++) {
-        const mat = new THREE.ShaderMaterial({
-          uniforms: { uTime: { value: 0 }, uIntensity: { value: fireIntensity }, uSeed: { value: i * 1.7 } },
-          vertexShader: flameVertexShader,
-          fragmentShader: flameFragmentShader,
-          transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending
-        });
-        const mesh = new THREE.Mesh(planeGeo, mat);
-        mesh.position.y = 1.25;
-        mesh.rotation.y = (i / 4) * Math.PI;
-        scene.add(mesh);
-        flamePlanes.push(mesh);
-        flameMaterials.push(mat);
-      }
-
-      // 焚き火の火の粉パーティクル
-      const emberCount = 85;
-      const emberGeo = new THREE.BufferGeometry();
-      const emberPos = new Float32Array(emberCount * 3);
-      for (let i = 0; i < emberCount; i++) resetEmber(emberPos, i, true);
-      emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
-      emberParticles = new THREE.Points(emberGeo, new THREE.PointsMaterial({
-        color: 0xff9e2c, size: 0.05, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false
-      }));
-      scene.add(emberParticles);
-
-      // マシュマロの煙パーティクル
-      const mSmokeCount = 24;
-      const mSmokeGeo = new THREE.BufferGeometry();
-      const mSmokePos = new Float32Array(mSmokeCount * 3);
-      for (let i = 0; i < mSmokeCount; i++) {
-        mSmokePos[i * 3 + 1] = -99;
-        mallowSmokeVel[i] = { life: 0, vx: 0, vy: 0, vz: 0 };
-      }
-      mSmokeGeo.setAttribute('position', new THREE.BufferAttribute(mSmokePos, 3));
-      mallowSmokeParticles = new THREE.Points(mSmokeGeo, new THREE.PointsMaterial({
-        color: 0xd6d3d1, size: 0.14, transparent: true, opacity: 0.35, depthWrite: false
-      }));
-      scene.add(mallowSmokeParticles);
-
-      // --- プレイヤーが持つ木の枝（串）と変形可能な高密度マシュマロ ---
-      buildPlayerStickAndMarshmallow();
+      const tex = new THREE.CanvasTexture(fbCanvas);
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      return tex;
     }
 
-    function buildPlayerStickAndMarshmallow() {
-      stickPivot = new THREE.Group();
-      scene.add(stickPivot);
-
-      // 自然な節としなりを持つ長い木の枝（長さ2.6m）
-      const stickGeo = new THREE.CylinderGeometry(0.014, 0.026, 2.6, 10, 16);
-      // 枝の根元をピボット(0,0,0)にし、先端が -Z 方向へ伸びるように配置
-      stickGeo.rotateX(-Math.PI / 2);
-      stickGeo.translate(0, 0, -1.3);
-
-      const sPos = stickGeo.attributes.position;
-      for (let i = 0; i < sPos.count; i++) {
-        const z = sPos.getZ(i);
-        const t = Math.abs(z) / 2.6;
-        // 木の枝の自然な曲線
-        sPos.setY(i, sPos.getY(i) + Math.sin(t * Math.PI) * 0.045 - t * t * 0.04);
-        sPos.setX(i, sPos.getX(i) + Math.sin(t * 5.0) * 0.008);
-      }
-      stickGeo.computeVertexNormals();
-
-      const stickMat = new THREE.MeshStandardMaterial({
-        map: barkTextures.barkMap,
-        bumpMap: barkTextures.bumpMap,
-        bumpScale: 0.015,
-        roughness: 0.88
-      });
-      stickMesh = new THREE.Mesh(stickGeo, stickMat);
-      stickMesh.castShadow = true;
-      stickPivot.add(stickMesh);
-
-      // 高精細・頂点カラー＆軟体変形対応マシュマロ（24x16分割円柱）
-      marshmallowGeo = new THREE.CylinderGeometry(0.145, 0.145, 0.34, 28, 16, false);
-      // 串に刺さる向き（Z軸に沿う向き）に回転
-      marshmallowGeo.rotateX(Math.PI / 2);
-
-      const mPos = marshmallowGeo.attributes.position;
-      const count = mPos.count;
-      const colors = new Float32Array(count * 3);
-
-      baseMallowVertices = [];
-      vertexHeatGrid = new Float32Array(count);
-
-      for (let i = 0; i < count; i++) {
-        let vx = mPos.getX(i);
-        let vy = mPos.getY(i);
-        let vz = mPos.getZ(i);
-
-        // 角を少し丸めて本物のマシュマロらしいふっくら形状にする
-        const edgeFactor = Math.abs(vz) / 0.17;
-        const roundScale = 1.0 - Math.pow(edgeFactor, 4) * 0.14;
-        vx *= roundScale;
-        vy *= roundScale;
-        mPos.setXYZ(i, vx, vy, vz);
-
-        baseMallowVertices.push({ x: vx, y: vy, z: vz });
-        vertexHeatGrid[i] = 0.0;
-
-        // 初期色：真っ白なマシュマロ
-        colors[i * 3] = 0.98;
-        colors[i * 3 + 1] = 0.96;
-        colors[i * 3 + 2] = 0.93;
-      }
-
-      marshmallowGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      marshmallowGeo.computeVertexNormals();
-
-      const mallowMat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.58,
-        metalness: 0.02,
-        emissive: new THREE.Color(0xff4500),
-        emissiveIntensity: 0.0
-      });
-
-      marshmallowMesh = new THREE.Mesh(marshmallowGeo, mallowMat);
-      // 枝の先端付近（z = -2.42）に刺す
-      marshmallowMesh.position.set(0, -0.02, -2.42);
-      marshmallowMesh.castShadow = true;
-      stickPivot.add(marshmallowMesh);
-
-      resetNewMarshmallow(true);
-    }
-
-    // 新しいマシュマロを串に刺す
-    function resetNewMarshmallow(instant = false) {
-      isRespawning = false;
-      coreMeltLevel = 0.0;
-      isMarshFlaming = false;
-
-      marshmallowMesh.visible = true;
-      marshmallowMesh.position.set(0, -0.02, -2.42);
-      marshmallowMesh.rotation.set(0, 0, 0);
-      marshmallowMesh.scale.set(1, 1, 1);
-      marshmallowMesh.material.emissiveIntensity = 0.0;
-      marshmallowMesh.material.roughness = 0.58;
-
-      const posAttr = marshmallowGeo.attributes.position;
-      const colAttr = marshmallowGeo.attributes.color;
-
-      for (let i = 0; i < baseMallowVertices.length; i++) {
-        vertexHeatGrid[i] = 0.0;
-        const base = baseMallowVertices[i];
-        posAttr.setXYZ(i, base.x, base.y, base.z);
-        colAttr.setXYZ(i, 0.98, 0.96, 0.93);
-      }
-      posAttr.needsUpdate = true;
-      colAttr.needsUpdate = true;
-      marshmallowGeo.computeVertexNormals();
-
-      if (!instant) {
-        // 新しいマシュマロをセットした時の軽快なバネ跳ね
-        stickPhysics.flexVelX = -0.18;
-      }
-    }
-
-    function resetEmber(positions, idx, randomY = false) {
-      const angle = Math.random() * Math.PI * 2;
-      const radius = Math.random() * 0.65;
-      positions[idx * 3] = Math.cos(angle) * radius;
-      positions[idx * 3 + 1] = randomY ? Math.random() * 4.5 : 0.25 + Math.random() * 0.4;
-      positions[idx * 3 + 2] = Math.sin(angle) * radius;
-      emberVelocities[idx] = {
-        vy: 0.012 + Math.random() * 0.025,
-        swaySpeed: 1.5 + Math.random() * 2.5,
-        swayOffset: Math.random() * Math.PI * 2
-      };
-    }
-
-    // ==========================================
-    // 4. マウス・ホイール・タッチ・キーボード操作
-    // ==========================================
-    function updateTargetFromPointer(clientX, clientY) {
-      const nx = (clientX / window.innerWidth) * 2 - 1;  // -1 (左) ~ +1 (右)
-      const ny = -(clientY / window.innerHeight) * 2 + 1; // -1 (下) ~ +1 (上)
-
-      // 画面右側から焚き火の中心へ向かって枝先を操るマッピング
-      const tipX = nx * 1.45;
-      const tipY = Math.max(0.28, Math.min(2.4, 1.15 + ny * 1.15));
-      const tipZ = 0.15 - ny * 0.55; // 上に動かすと奥へ、下に動かすと手前へ
-
-      stickPhysics.targetPos.set(tipX, tipY, tipZ);
-    }
-
-    window.addEventListener('mousemove', (e) => {
-      updateTargetFromPointer(e.clientX, e.clientY);
-    });
-
-    window.addEventListener('touchmove', (e) => {
-      if (e.touches.length > 0) {
-        updateTargetFromPointer(e.touches[0].clientX, e.touches[0].clientY);
-      }
-    }, { passive: true });
-
-    // ホイール回転で枝をクルクル回して焼きムラを防ぐ
-    window.addEventListener('wheel', (e) => {
-      stickPhysics.rollVelocity += e.deltaY * 0.0018;
-    }, { passive: true });
-
-    // マウスボタン押しっぱなしでも自動でクルクル回転
-    window.addEventListener('mousedown', (e) => {
-      if (e.target.closest('button') || e.target.closest('input')) return;
-      isMouseDown = true;
-    });
-    window.addEventListener('mouseup', () => {
-      isMouseDown = false;
-    });
-
-    // スペースキーで「パクッと食べる」
-    window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space') {
-        e.preventDefault();
-        eatCurrentMarshmallow();
-      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
-        stickPhysics.rollVelocity -= 0.14;
-      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
-        stickPhysics.rollVelocity += 0.14;
-      }
-    });
-
-    window.addEventListener('resize', () => {
-      if (!renderer || !camera) return;
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-
-    // ==========================================
-    // 5. 物理演算ステップ（熱伝導・軟化落下・落下剛体バウンド）
-    // ==========================================
-    const worldVertex = new THREE.Vector3();
-    const fireCenter = new THREE.Vector3(0, 0.85, 0);
-
-    function stepMarshmallowPhysics(dt, elapsed) {
-      // 1. 弾性木の枝のバネ・ダンパー物理（手の動きに遅れてしなる）
-      const stiffness = 14.0;
-      const damping = 0.84;
-
-      const force = new THREE.Vector3().subVectors(stickPhysics.targetPos, stickPhysics.currentPos).multiplyScalar(stiffness * dt);
-      stickPhysics.velocity.add(force).multiplyScalar(damping);
-      stickPhysics.currentPos.add(stickPhysics.velocity);
-
-      // 回転の角速度減衰
-      if (isMouseDown) {
-        stickPhysics.rollVelocity += 0.025;
-      }
-      stickPhysics.rollAngle += stickPhysics.rollVelocity;
-      stickPhysics.rollVelocity *= 0.90;
-
-      // 枝の根元（右斜め手前）から先端（currentPos）へ向かう姿勢を計算
-      const handOrigin = new THREE.Vector3(1.55, 1.35, 3.35);
-      stickPivot.position.copy(handOrigin);
-      stickPivot.lookAt(stickPhysics.currentPos);
-
-      // 加速度による枝先のしなり（慣性撓み）
-      const targetFlexX = -stickPhysics.velocity.y * 1.4;
-      const targetFlexY = stickPhysics.velocity.x * 1.4;
-      stickPhysics.flexVelX += (targetFlexX - stickPhysics.flexAngleX) * 0.25;
-      stickPhysics.flexVelX *= 0.78;
-      stickPhysics.flexAngleX += stickPhysics.flexVelX;
-
-      stickPhysics.flexVelY += (targetFlexY - stickPhysics.flexAngleY) * 0.25;
-      stickPhysics.flexVelY *= 0.78;
-      stickPhysics.flexAngleY += stickPhysics.flexVelY;
-
-      stickPivot.rotateX(stickPhysics.flexAngleX);
-      stickPivot.rotateY(stickPhysics.flexAngleY);
-      stickMesh.rotation.z = stickPhysics.rollAngle;
-
-      // 落下リスポーン待ち中ならスキップ
-      if (isRespawning) {
-        respawnTimer -= dt;
-        if (respawnTimer <= 0) {
-          resetNewMarshmallow(false);
-        }
+    async function setupCameraStream() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        usingFallbackBg = true;
+        cameraTexture = createFallbackCanvasTexture();
         return;
       }
 
-      // マシュマロ自体の回転（少しトロけてくると重みで下側に垂れようとするトルクが発生！）
-      const gravityTorque = Math.sin(stickPhysics.rollAngle) * coreMeltLevel * 0.035;
-      stickPhysics.rollAngle += gravityTorque;
-      marshmallowMesh.rotation.z = stickPhysics.rollAngle;
-      marshmallowMesh.updateMatrixWorld();
-
-      // 2. 頂点単位の3D輻射熱・対流熱シミュレーション
-      const posAttr = marshmallowGeo.attributes.position;
-      const colAttr = marshmallowGeo.attributes.color;
-      const count = baseMallowVertices.length;
-
-      let sumHeat = 0;
-      let maxVertexHeat = 0;
-      let totalCoreHeatGain = 0;
-
-      // 炎の中心位置（火力によって高さが変わる）
-      fireCenter.set(0, 0.65 + fireIntensity * 0.45, 0);
-
-      for (let i = 0; i < count; i++) {
-        const base = baseMallowVertices[i];
-
-        // 現在の軟化度に応じた重力垂れ下がり（下の面がプクッと膨らんで垂れる）
-        const localDrop = coreMeltLevel * 0.048;
-        posAttr.setXYZ(i, base.x, base.y - localDrop, base.z);
-
-        // ワールド座標を取得して炎からの距離を計算
-        worldVertex.set(base.x, base.y - localDrop, base.z).applyMatrix4(marshmallowMesh.matrixWorld);
-        const dx = worldVertex.x - fireCenter.x;
-        const dz = worldVertex.z - fireCenter.z;
-        const horizDist = Math.hypot(dx, dz);
-        const dy = worldVertex.y - fireCenter.y;
-
-        // 炎の真上（上昇気流の熱柱）は特に熱い
-        const plumeBonus = (dy > 0 && horizDist < 0.85) ? (1.0 - horizDist / 0.85) * 0.55 : 0;
-        const dist3D = Math.sqrt(dx * dx + dy * dy * 0.75 + dz * dz);
-
-        // 逆二乗則に近い熱伝達率
-        const rawThermal = Math.max(0, (1.55 - dist3D) / 1.55);
-        const heatRate = Math.pow(rawThermal, 1.85) * fireIntensity * (0.28 + plumeBonus);
-
-        // 焚き火に突っ込みすぎ（dist3D < 0.52）ると引火！
-        if (dist3D < 0.52 && fireIntensity > 0.45) {
-          isMarshFlaming = true;
-        }
-        if (isMarshFlaming) {
-          vertexHeatGrid[i] = Math.min(1.0, vertexHeatGrid[i] + dt * 0.55);
-          totalCoreHeatGain += dt * 0.32;
-        } else {
-          vertexHeatGrid[i] = Math.min(1.0, vertexHeatGrid[i] + heatRate * dt);
-          totalCoreHeatGain += heatRate * dt * 0.58;
+      try {
+        // 背面カメラ（environment）を優先して取得（iPadで外の景色に向けて遊べるように）
+        let stream = null;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false
+          });
+          isFrontCamera = false;
+        } catch (errEnv) {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false
+          });
+          isFrontCamera = true;
         }
 
-        const h = vertexHeatGrid[i];
-        sumHeat += h;
-        if (h > maxVertexHeat) maxVertexHeat = h;
-
-        // 焼き加減に応じたリアルなカラー変化（生白 → 狐色 → 黄金キャラメル → 焦げ茶 → 黒炭）
-        let r, g, b;
-        if (h < 0.55) {
-          // 白 -> こんがり黄金色 (0.55 ~ 0.78がベスト)
-          const t = h / 0.55;
-          r = 0.98 - t * 0.08;
-          g = 0.96 - t * 0.34;
-          b = 0.93 - t * 0.72;
-        } else if (h < 0.78) {
-          // 黄金キャラメル色
-          const t = (h - 0.55) / 0.23;
-          r = 0.90 - t * 0.22;
-          g = 0.62 - t * 0.26;
-          b = 0.21 - t * 0.13;
-        } else {
-          // 黒焦げ炭化
-          const t = (h - 0.78) / 0.22;
-          r = 0.68 - t * 0.60;
-          g = 0.36 - t * 0.30;
-          b = 0.08 - t * 0.03;
-        }
-        colAttr.setXYZ(i, r, g, b);
-      }
-
-      posAttr.needsUpdate = true;
-      colAttr.needsUpdate = true;
-      marshmallowGeo.computeVertexNormals();
-
-      // 芯の軟化度更新（熱が伝わるほど中がトロトロになり、串から抜け落ちやすくなる）
-      // 急激に振ると遠心力でさらに抜けやすくなる！
-      const shakeForce = stickPhysics.velocity.length() * 0.35;
-      coreMeltLevel = Math.min(1.0, coreMeltLevel + totalCoreHeatGain + (coreMeltLevel > 0.55 ? shakeForce * dt : 0));
-
-      // 軟化が進むと串の上を少しずつ先端側へ滑り始める
-      if (coreMeltLevel > 0.6) {
-        const slideOffset = (coreMeltLevel - 0.6) * 0.35;
-        marshmallowMesh.position.z = -2.42 - slideOffset;
-        marshmallowMesh.position.y = -0.02 - (coreMeltLevel - 0.6) * 0.12;
-      }
-
-      // 焼ける音（ジリジリ音）のリアルタイム制御
-      if (sizzleGain && isSoundOn) {
-        const targetSizzle = Math.min(0.45, totalCoreHeatGain * 14.0);
-        sizzleGain.gain.setTargetAtTime(targetSizzle, audioCtx.currentTime, 0.08);
-      }
-
-      // 焦げ始め・引火時の煙発生
-      if (maxVertexHeat > 0.75 || isMarshFlaming) {
-        spawnMallowSmoke(worldVertex);
-        marshmallowMesh.material.emissiveIntensity = isMarshFlaming ? (0.8 + Math.sin(elapsed * 25) * 0.3) : (maxVertexHeat - 0.75) * 1.4;
-      }
-
-      // UIメーター更新
-      const avgHeatPct = Math.round((sumHeat / count) * 100);
-      const meltPct = Math.round(coreMeltLevel * 100);
-      document.getElementById('roastFill').style.height = `${avgHeatPct}%`;
-      document.getElementById('roastPct').textContent = `${avgHeatPct}%`;
-      document.getElementById('meltFill').style.height = `${meltPct}%`;
-      document.getElementById('meltPct').textContent = `${meltPct}%`;
-
-      // 3. 軟化限界（100%）突破で串から脱落 → 3D重力落下物理へ移行！
-      if (coreMeltLevel >= 1.0) {
-        dropMarshmallowFromStick();
-      }
-    }
-
-    // 串からマシュマロが滑り落ちて地面・焚き火に落下する物理
-    function dropMarshmallowFromStick() {
-      const worldPos = new THREE.Vector3();
-      marshmallowMesh.getWorldPosition(worldPos);
-
-      // 落下用のクローンメッシュを生成
-      const droppedMesh = new THREE.Mesh(marshmallowGeo.clone(), marshmallowMesh.material.clone());
-      droppedMesh.position.copy(worldPos);
-      droppedMesh.rotation.copy(marshmallowMesh.rotation);
-      droppedMesh.castShadow = true;
-      droppedMesh.receiveShadow = true;
-      scene.add(droppedMesh);
-
-      droppedMallows.push({
-        mesh: droppedMesh,
-        vel: new THREE.Vector3(
-          stickPhysics.velocity.x * 2.5 + (Math.random() - 0.5) * 0.3,
-          -0.2,
-          stickPhysics.velocity.z * 2.5 + (Math.random() - 0.5) * 0.3
-        ),
-        angVel: new THREE.Vector3(Math.random() * 4, Math.random() * 4, Math.random() * 4),
-        life: 8.0
-      });
-
-      // 元のマシュマロを隠してリスポーン待機
-      marshmallowMesh.visible = false;
-      isRespawning = true;
-      respawnTimer = 1.1;
-
-      if (sizzleGain && isSoundOn) {
-        sizzleGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
-      }
-
-      // コンボリセット＆落下演出
-      goldenCombo = 0;
-      document.getElementById('comboVal').textContent = '0';
-      playGameSfx('drop');
-      showResultBanner('DROPPED! 🫠', 'トロけすぎて串から滑り落ちた…！', '#f87171');
-    }
-
-    // 落下したマシュマロの剛体重力・地面バウンド更新
-    function updateDroppedMallows(dt) {
-      for (let i = droppedMallows.length - 1; i >= 0; i--) {
-        const d = droppedMallows[i];
-        d.life -= dt;
-        d.vel.y -= 9.8 * dt; // 重力加速度
-        d.mesh.position.addScaledVector(d.vel, dt);
-        d.mesh.rotation.x += d.angVel.x * dt;
-        d.mesh.rotation.y += d.angVel.y * dt;
-        d.mesh.rotation.z += d.angVel.z * dt;
-
-        // 地面（y = 0.14）との衝突バウンド
-        if (d.mesh.position.y < 0.14) {
-          d.mesh.position.y = 0.14;
-          d.vel.y = -d.vel.y * 0.25; // 柔らかいマシュマロなので反発係数は低め
-          d.vel.x *= 0.72;
-          d.vel.z *= 0.72;
-          d.angVel.multiplyScalar(0.65);
-
-          // 焚き火の中に落ちたら黒く燃え尽きる
-          if (Math.hypot(d.mesh.position.x, d.mesh.position.z) < 1.15) {
-            d.mesh.material.color.setHex(0x111111);
-            d.mesh.material.emissiveIntensity = 1.2;
+        const track = stream.getVideoTracks()[0];
+        if (track && track.getSettings) {
+          const settings = track.getSettings();
+          if (settings.facingMode === 'user') {
+            isFrontCamera = true;
           }
         }
 
-        if (d.life <= 0) {
-          scene.remove(d.mesh);
-          d.mesh.geometry.dispose();
-          d.mesh.material.dispose();
-          droppedMallows.splice(i, 1);
+        videoEl.srcObject = stream;
+        await videoEl.play();
+
+        cameraTexture = new THREE.VideoTexture(videoEl);
+        cameraTexture.minFilter = THREE.LinearFilter;
+        cameraTexture.magFilter = THREE.LinearFilter;
+        cameraTexture.format = THREE.RGBFormat;
+        usingFallbackBg = false;
+      } catch (err) {
+        // カメラ権限が拒否された場合でも美しい背景で水レンズが動くようにフォールバック
+        usingFallbackBg = true;
+        cameraTexture = createFallbackCanvasTexture();
+      }
+    }
+
+    // ==========================================
+    // 3. レンズ水滴＆波動シミュレーター（サラサラな水の波紋＋重力による水滴の筋垂れ）
+    // ==========================================
+    const GRID_X = 160;
+    const GRID_Y = 220;
+    const TOTAL_CELLS = GRID_X * GRID_Y;
+
+    let waterMass = new Float32Array(TOTAL_CELLS);
+    let waveCurr = new Float32Array(TOTAL_CELLS);
+    let wavePrev = new Float32Array(TOTAL_CELLS);
+
+    const fluidTexData = new Uint8Array(TOTAL_CELLS * 4);
+    let fluidDataTexture = null;
+
+    // 水らしい軽やかな波紋伝播の減衰率
+    const WATER_DAMPING = 0.945;
+
+    // レンズに水がかかった時の水滴分布と波紋を注入
+    function splashWaterOnLens(gx, gy, radius, massAmount, waveImpulse) {
+      const minX = Math.max(2, Math.floor(gx - radius));
+      const maxX = Math.min(GRID_X - 3, Math.ceil(gx + radius));
+      const minY = Math.max(2, Math.floor(gy - radius));
+      const maxY = Math.min(GRID_Y - 3, Math.ceil(gy + radius));
+
+      const seed = Math.random() * 50;
+
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          const dx = x - gx;
+          const dy = y - gy;
+          const angle = Math.atan2(dy, dx);
+          const irregular = 1.0 + Math.sin(angle * 6 + seed) * 0.18 + Math.cos(angle * 11 - seed) * 0.12;
+          const dist = Math.hypot(dx, dy) / irregular;
+
+          if (dist < radius) {
+            const norm = dist / radius;
+            // 水滴の丸いレンズドーム形状
+            const dome = 0.5 + 0.5 * Math.cos(norm * Math.PI);
+            const idx = y * GRID_X + x;
+
+            waterMass[idx] = Math.min(1.5, waterMass[idx] + massAmount * Math.pow(dome, 0.7));
+
+            // 着水時の同心円状の細かい水波紋
+            const ringWave = Math.sin(norm * Math.PI * 4.0) * dome;
+            wavePrev[idx] += waveImpulse * ringWave;
+          }
         }
       }
     }
 
-    function spawnMallowSmoke(originPos) {
-      const posAttr = mallowSmokeParticles.geometry.attributes.position;
-      const arr = posAttr.array;
-      for (let i = 0; i < mallowSmokeVel.length; i++) {
-        if (mallowSmokeVel[i].life <= 0) {
-          arr[i * 3] = originPos.x + (Math.random() - 0.5) * 0.1;
-          arr[i * 3 + 1] = originPos.y + 0.05;
-          arr[i * 3 + 2] = originPos.z + (Math.random() - 0.5) * 0.1;
-          mallowSmokeVel[i] = {
-            life: 1.0,
-            vx: (Math.random() - 0.5) * 0.2,
-            vy: 0.7 + Math.random() * 0.4,
-            vz: (Math.random() - 0.5) * 0.2
-          };
-          break;
+    // 指でレンズの水滴をなぞって拭う＆波紋を立てる
+    function wipeWaterOnLens(gx, gy, dxGrid, dyGrid, radius) {
+      const rSq = radius * radius;
+      const minX = Math.max(2, Math.floor(gx - radius));
+      const maxX = Math.min(GRID_X - 3, Math.ceil(gx + radius));
+      const minY = Math.max(2, Math.floor(gy - radius));
+      const maxY = Math.min(GRID_Y - 3, Math.ceil(gy + radius));
+
+      let touchedWater = 0;
+
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          const dx = x - gx;
+          const dy = y - gy;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < rSq) {
+            const idx = y * GRID_X + x;
+            const m = waterMass[idx];
+            if (m > 0.01) {
+              touchedWater += m;
+              const falloff = 0.5 + 0.5 * Math.cos((Math.sqrt(distSq) / radius) * Math.PI);
+
+              // 指の軌跡に沿って水波紋を起こす
+              wavePrev[idx] -= 0.22 * falloff * Math.min(1.0, m);
+
+              // 指が通った中心の水を少し押し退けて拭き跡を作る
+              const pushed = m * 0.22 * falloff;
+              waterMass[idx] = Math.max(0, m - pushed);
+
+              const targetX = Math.max(2, Math.min(GRID_X - 3, Math.round(x + dxGrid * 0.85)));
+              const targetY = Math.max(2, Math.min(GRID_Y - 3, Math.round(y + dyGrid * 0.85)));
+              const tIdx = targetY * GRID_X + targetX;
+              if (tIdx !== idx) {
+                waterMass[tIdx] = Math.min(1.5, waterMass[tIdx] + pushed * 0.85);
+              }
+            }
+          }
         }
       }
-      posAttr.needsUpdate = true;
+      return touchedWater;
+    }
+
+    // 水の波動方程式＆重力で雫がツツーッと垂れ落ちる物理ステップ
+    let dripStep = 0;
+    function stepWaterLensSimulation() {
+      // 1) 水面波紋の伝播
+      for (let y = 1; y < GRID_Y - 1; y++) {
+        const row = y * GRID_X;
+        for (let x = 1; x < GRID_X - 1; x++) {
+          const idx = row + x;
+          const m = waterMass[idx];
+          if (m > 0.004) {
+            const avg = (
+              wavePrev[idx - 1] +
+              wavePrev[idx + 1] +
+              wavePrev[idx - GRID_X] +
+              wavePrev[idx + GRID_X]
+            ) * 0.5;
+            let nextW = (avg - waveCurr[idx]) * WATER_DAMPING;
+            waveCurr[idx] = nextW * Math.min(1.0, m * 2.5);
+          } else {
+            waveCurr[idx] = 0;
+            wavePrev[idx] = 0;
+          }
+        }
+      }
+
+      const tmp = wavePrev;
+      wavePrev = waveCurr;
+      waveCurr = tmp;
+
+      // 2) 重力で水滴がレンズをツツーッと滑り落ち、ゆっくり乾いていく
+      dripStep++;
+      for (let y = GRID_Y - 3; y >= 1; y--) {
+        const row = y * GRID_X;
+        const belowRow = (y + 1) * GRID_X;
+        for (let x = 1; x < GRID_X - 1; x++) {
+          const idx = row + x;
+          const m = waterMass[idx];
+          if (m > 0.001) {
+            // ごくわずかに自然蒸発してレンズが徐々にクリアに戻る
+            waterMass[idx] = Math.max(0, m - 0.00035);
+
+            // 一定量以上の水滴は重力に負けて下へツツーッと流れる
+            if (m > 0.28 && dripStep % 2 === 0) {
+              const streamPath = 0.5 + 0.5 * Math.sin(x * 0.55 + Math.cos(x * 0.21) * 3.0);
+              const flow = (m - 0.28) * 0.035 * (0.2 + streamPath * 1.4);
+              const transfer = Math.min(m * 0.3, flow);
+              waterMass[idx] -= transfer;
+              waterMass[belowRow + x] = Math.min(1.5, waterMass[belowRow + x] + transfer * 0.985);
+            }
+          }
+        }
+      }
     }
 
     // ==========================================
-    // 6. 「パクッと食べる」精密採点システム
+    // 4. Three.js 光学屈折（Refraction）＆レンズボカシ（Bokeh/Defocus Blur）シェーダー
     // ==========================================
-    function eatCurrentMarshmallow() {
-      if (isRespawning || !marshmallowMesh.visible) return;
+    let scene, camera, renderer;
+    let lensMesh, lensShaderMat;
+    let PLANE_W = 10;
+    let PLANE_H = 14;
+    let flyingWaterBalls = [];
 
-      // 全頂点の平均焼き加減と、標準偏差（焼きムラ）を計算
-      const n = vertexHeatGrid.length;
-      let sum = 0;
-      for (let i = 0; i < n; i++) sum += vertexHeatGrid[i];
-      const mean = sum / n;
-
-      let varianceSum = 0;
-      for (let i = 0; i < n; i++) {
-        varianceSum += Math.pow(vertexHeatGrid[i] - mean, 2);
+    const lensVertexShader = `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
-      const stdDev = Math.sqrt(varianceSum / n); // 0に近いほど全周が均一に焼けている
-      const unevennessPct = Math.min(100, Math.round(stdDev * 320));
+    `;
 
-      let rank = '';
-      let detail = '';
-      let color = '#ffffff';
-      let earned = 0;
+    // カメラ映像のUVを水滴の法線ベクトルで屈折させつつ、水滴がレンズのピントを狂わせるボカシ（デフォーカスブラー）を適用する光学シェーダー
+    const lensFragmentShader = `
+      uniform sampler2D uCameraTex;
+      uniform sampler2D uWaterMap;
+      uniform vec2 uTexelSize;
+      uniform vec2 uCamAspectScale;
+      uniform vec2 uCamAspectOffset;
+      uniform float uMirrorX;
+      varying vec2 vUv;
 
-      if (mean < 0.22) {
-        rank = 'RAW! 🤍';
-        detail = 'まだ生焼け！もっと火に近づけよう (+50 pt)';
-        color = '#e7e5e4';
-        earned = 50;
-        goldenCombo = 0;
-        playGameSfx('eat');
-      } else if (mean > 0.80 || isMarshFlaming) {
-        rank = 'CHARRED! 🖤';
-        detail = '真っ黒焦げ！炭になってしまった… (+100 pt)';
-        color = '#a8a29e';
-        earned = 100;
-        goldenCombo = 0;
-        playGameSfx('eat');
-      } else if (mean >= 0.58 && mean <= 0.76 && stdDev < 0.065 && coreMeltLevel >= 0.45) {
-        // 黄金色＋全周均一＋中トロトロの最高評価
-        goldenCombo++;
-        const bonus = goldenCombo * 250;
-        earned = 1000 + bonus;
-        rank = 'GOLDEN GOD! ✨';
-        detail = `完璧な狐色＆中トロッ！焼きムラ ${unevennessPct}% (+${earned} pt)`;
-        color = '#fbbf24';
-        playGameSfx('perfect');
-      } else if (mean >= 0.48 && mean <= 0.78) {
-        goldenCombo++;
-        earned = 600 + goldenCombo * 100;
-        rank = 'DELICIOUS! 🧡';
-        detail = `こんがり美味しい！焼きムラ ${unevennessPct}% (+${earned} pt)`;
-        color = '#fb923c';
-        playGameSfx('eat');
+      vec2 decodeWater(vec4 texel) {
+        float mass = texel.r * 1.5;
+        float wave = (texel.g - 0.5) * 1.2;
+        return vec2(mass, wave);
+      }
+
+      vec2 sampleSmoothWater(vec2 uv) {
+        vec2 o = uTexelSize * 0.7;
+        vec2 c  = decodeWater(texture2D(uWaterMap, uv));
+        vec2 n1 = decodeWater(texture2D(uWaterMap, uv + vec2(-o.x, -o.y)));
+        vec2 n2 = decodeWater(texture2D(uWaterMap, uv + vec2( o.x, -o.y)));
+        vec2 n3 = decodeWater(texture2D(uWaterMap, uv + vec2(-o.x,  o.y)));
+        vec2 n4 = decodeWater(texture2D(uWaterMap, uv + vec2( o.x,  o.y)));
+        return (c * 2.0 + n1 + n2 + n3 + n4) / 6.0;
+      }
+
+      float getWaterHeight(vec2 uv) {
+        vec2 field = sampleSmoothWater(uv);
+        float mass = field.x;
+        float wave = field.y;
+        float dropShape = smoothstep(0.035, 0.26, mass);
+        float dome = pow(max(0.0, mass - 0.035), 0.68) * 0.52;
+        return dropShape * (0.24 + dome + wave * 0.48);
+      }
+
+      // 画面アスペクト比に合わせてカメラ映像をcoverフィットさせるUV変換
+      vec2 getCoverCameraUv(vec2 uv) {
+        vec2 flipped = vec2(mix(uv.x, 1.0 - uv.x, uMirrorX), uv.y);
+        return flipped * uCamAspectScale + uCamAspectOffset;
+      }
+
+      // レンズに水滴がついた時のピント外れ（円形ボケブラー＋色収差）サンプリング
+      vec3 sampleBlurredRefractedCamera(vec2 uv, vec2 refractOffset, float blurRadius) {
+        vec2 baseR = clamp(uv - refractOffset * 1.07, 0.002, 0.998);
+        vec2 baseG = clamp(uv - refractOffset * 1.00, 0.002, 0.998);
+        vec2 baseB = clamp(uv - refractOffset * 0.93, 0.002, 0.998);
+
+        if (blurRadius <= 0.0005) {
+          return vec3(
+            texture2D(uCameraTex, baseR).r,
+            texture2D(uCameraTex, baseG).g,
+            texture2D(uCameraTex, baseB).b
+          );
+        }
+
+        // 12方向2リングの円形ボケサンプリング（玉ボケ風の滑らかなレンズボカシ）
+        vec3 acc = vec3(0.0);
+        float totalW = 0.0;
+
+        // 中心サンプル
+        acc += vec3(
+          texture2D(uCameraTex, baseR).r,
+          texture2D(uCameraTex, baseG).g,
+          texture2D(uCameraTex, baseB).b
+        ) * 1.5;
+        totalW += 1.5;
+
+        // 内側リング（6方向）
+        for (int i = 0; i < 6; i++) {
+          float ang = float(i) * 1.04719755; // 2*PI / 6
+          vec2 dir = vec2(cos(ang), sin(ang)) * (blurRadius * 0.52);
+          acc.r += texture2D(uCameraTex, clamp(baseR + dir, 0.002, 0.998)).r;
+          acc.g += texture2D(uCameraTex, clamp(baseG + dir, 0.002, 0.998)).g;
+          acc.b += texture2D(uCameraTex, clamp(baseB + dir, 0.002, 0.998)).b;
+          totalW += 1.0;
+        }
+
+        // 外側リング（8方向・位相ずらし）
+        for (int j = 0; j < 8; j++) {
+          float ang = float(j) * 0.78539816 + 0.392699; // 2*PI / 8 + offset
+          vec2 dir = vec2(cos(ang), sin(ang)) * blurRadius;
+          acc.r += texture2D(uCameraTex, clamp(baseR + dir, 0.002, 0.998)).r * 0.85;
+          acc.g += texture2D(uCameraTex, clamp(baseG + dir, 0.002, 0.998)).g * 0.85;
+          acc.b += texture2D(uCameraTex, clamp(baseB + dir, 0.002, 0.998)).b * 0.85;
+          totalW += 0.85;
+        }
+
+        return acc / totalW;
+      }
+
+      void main() {
+        // 水シミュレーションテクスチャ用UV（上端=0, 下端=1）
+        vec2 simUv = vec2(vUv.x, 1.0 - vUv.y);
+        vec2 field = sampleSmoothWater(simUv);
+        float mass = field.x;
+        float wave = field.y;
+
+        // 水滴が存在する領域の滑らかなマスク
+        float dropMask = smoothstep(0.038, 0.105, mass);
+        vec2 baseCamUv = getCoverCameraUv(vUv);
+
+        // 水滴がない部分はそのままシャープでクリアなカメラ映像を表示
+        if (dropMask <= 0.001) {
+          gl_FragColor = vec4(texture2D(uCameraTex, clamp(baseCamUv, 0.001, 0.999)).rgb, 1.0);
+          return;
+        }
+
+        // 水面の法線ベクトルを計算
+        vec2 eps = uTexelSize * 0.9;
+        float hL = getWaterHeight(simUv - vec2(eps.x, 0.0));
+        float hR = getWaterHeight(simUv + vec2(eps.x, 0.0));
+        float hU = getWaterHeight(simUv - vec2(0.0, eps.y));
+        float hD = getWaterHeight(simUv + vec2(0.0, eps.y));
+
+        vec3 normal = normalize(vec3((hL - hR) * 5.2 * dropMask, (hD - hU) * 5.2 * dropMask, 1.0));
+        vec3 viewDir = vec3(0.0, 0.0, 1.0);
+
+        // 水の屈折率（IOR 1.333）による背景カメラ映像の歪み
+        vec2 refractOffset = normal.xy * 0.088 * dropMask;
+
+        // 水の厚みと波の乱れに応じたピント外れボカシ量（レンズに水滴がついた時のリアルなピンボケ）
+        float blurStrength = (clamp(mass * 0.72, 0.0, 1.0) * 0.018 + abs(wave) * 0.014) * dropMask;
+
+        vec3 refractedCam = sampleBlurredRefractedCamera(baseCamUv, refractOffset, blurStrength);
+
+        // 水滴の縁のわずかな集光・影（コースティクス効果）
+        float edgeRim = smoothstep(0.11, 0.04, mass) * dropMask;
+        refractedCam *= (1.0 - edgeRim * 0.24);
+
+        // 水滴内部のほのかな透明感
+        refractedCam = mix(refractedCam, refractedCam * vec3(0.93, 0.98, 1.05), dropMask * 0.32);
+
+        // 太陽光・室内光が水滴に反射する鋭いスペキュラハイライト
+        vec3 lightDir = normalize(vec3(0.45, 0.7, 0.85));
+        vec3 halfVec = normalize(lightDir + viewDir);
+        float specSharp = pow(max(dot(normal, halfVec), 0.0), 110.0) * dropMask;
+        float specSoft  = pow(max(dot(normal, halfVec), 0.0), 24.0) * dropMask;
+
+        // フレネル反射（水滴の輪郭がキラッと光る効果）
+        float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.2) * dropMask;
+
+        // 波紋の頂点のきらめき
+        float waveGlint = clamp(wave * 2.5, 0.0, 1.0) * dropMask;
+
+        vec3 finalColor = refractedCam
+                        + vec3(1.0, 1.0, 1.0) * (specSharp * 1.25 + specSoft * 0.16)
+                        + vec3(0.85, 0.95, 1.0) * (fresnel * 0.45 + waveGlint * 0.22);
+
+        gl_FragColor = vec4(finalColor, 1.0);
+      }
+    `;
+
+    function updateCameraAspectFit() {
+      if (!lensShaderMat) return;
+      const screenAspect = window.innerWidth / window.innerHeight;
+      let mediaAspect = 16 / 9;
+
+      if (!usingFallbackBg && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+        mediaAspect = videoEl.videoWidth / videoEl.videoHeight;
+      } else if (usingFallbackBg) {
+        mediaAspect = 1.0;
+      }
+
+      let scaleX = 1.0;
+      let scaleY = 1.0;
+      if (screenAspect > mediaAspect) {
+        scaleY = mediaAspect / screenAspect;
       } else {
-        rank = 'GOOD! 💛';
-        detail = `もう少し焼くとさらに美味しくなる！ (+300 pt)`;
-        color = '#fde047';
-        earned = 300;
-        goldenCombo = 0;
-        playGameSfx('eat');
+        scaleX = screenAspect / mediaAspect;
       }
 
-      totalScore += earned;
-      roastedCount++;
-      document.getElementById('scoreVal').textContent = totalScore.toLocaleString();
-      document.getElementById('comboVal').textContent = goldenCombo;
-      document.getElementById('countVal').textContent = `${roastedCount} 個`;
-
-      showResultBanner(rank, detail, color);
-
-      if (sizzleGain && isSoundOn) {
-        sizzleGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
-      }
-
-      // 食べた直後に次の新しいマシュマロをセット（無限プレイ）
-      resetNewMarshmallow(false);
+      lensShaderMat.uniforms.uCamAspectScale.value.set(scaleX, scaleY);
+      lensShaderMat.uniforms.uCamAspectOffset.value.set((1.0 - scaleX) * 0.5, (1.0 - scaleY) * 0.5);
+      lensShaderMat.uniforms.uMirrorX.value = isFrontCamera ? 1.0 : 0.0;
     }
 
-    let bannerTimeout;
-    function showResultBanner(rank, detail, color) {
-      const banner = document.getElementById('resultBanner');
-      const rankEl = document.getElementById('resultRank');
-      const detailEl = document.getElementById('resultDetail');
+    function initScene() {
+      const canvas = document.getElementById('waterCanvas');
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
 
-      rankEl.textContent = rank;
-      rankEl.style.color = color;
-      detailEl.textContent = detail;
+      scene = new THREE.Scene();
 
-      banner.classList.add('show');
-      clearTimeout(bannerTimeout);
-      bannerTimeout = setTimeout(() => {
-        banner.classList.remove('show');
-      }, 2200);
+      camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 80);
+      camera.position.set(0, 0, 8.0);
+      camera.lookAt(0, 0, 0);
+
+      updatePlaneDimensions();
+
+      // 飛翔中の透明な3D水球用のライティング
+      const ambient = new THREE.AmbientLight(0xdbeafe, 1.1);
+      scene.add(ambient);
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+      keyLight.position.set(3.5, 6.5, 8.0);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.2);
+      rimLight.position.set(-4.5, -5.0, 6.0);
+      scene.add(rimLight);
+
+      fluidDataTexture = new THREE.DataTexture(
+        fluidTexData,
+        GRID_X,
+        GRID_Y,
+        THREE.RGBAFormat,
+        THREE.UnsignedByteType
+      );
+      fluidDataTexture.minFilter = THREE.LinearFilter;
+      fluidDataTexture.magFilter = THREE.LinearFilter;
+      fluidDataTexture.generateMipmaps = false;
+      fluidDataTexture.needsUpdate = true;
+
+      const lensGeo = new THREE.PlaneGeometry(1, 1);
+      lensShaderMat = new THREE.ShaderMaterial({
+        vertexShader: lensVertexShader,
+        fragmentShader: lensFragmentShader,
+        uniforms: {
+          uCameraTex: { value: cameraTexture },
+          uWaterMap: { value: fluidDataTexture },
+          uTexelSize: { value: new THREE.Vector2(1.0 / GRID_X, 1.0 / GRID_Y) },
+          uCamAspectScale: { value: new THREE.Vector2(1, 1) },
+          uCamAspectOffset: { value: new THREE.Vector2(0, 0) },
+          uMirrorX: { value: 0.0 }
+        },
+        depthWrite: false
+      });
+
+      lensMesh = new THREE.Mesh(lensGeo, lensShaderMat);
+      lensMesh.scale.set(PLANE_W, PLANE_H, 1);
+      scene.add(lensMesh);
+
+      updateCameraAspectFit();
     }
 
-    // 薪をくべるアクション
-    function throwNewLog() {
-      const log = createLogMesh(1.6 + Math.random() * 0.3, 0.11 + Math.random() * 0.02);
-      const angle = Math.random() * Math.PI * 2;
-      log.position.set(Math.cos(angle) * 0.35, 3.2, Math.sin(angle) * 0.35);
-      log.rotation.set(0.45 + Math.random() * 0.4, angle, 0.55);
-      logsGroup.add(log);
-
-      fallingLogs.push({ mesh: log, vy: 0, targetY: 0.28 + Math.random() * 0.16 });
-      if (logsGroup.children.length > 9) {
-        logsGroup.remove(logsGroup.children[0]);
+    function updatePlaneDimensions() {
+      if (!camera) return;
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      const vFov = THREE.MathUtils.degToRad(camera.fov);
+      PLANE_H = 2 * Math.tan(vFov / 2) * camera.position.z;
+      PLANE_W = PLANE_H * camera.aspect;
+      if (lensMesh) {
+        lensMesh.scale.set(PLANE_W, PLANE_H, 1);
       }
+      updateCameraAspectFit();
+    }
 
-      targetFireIntensity = Math.min(1.5, targetFireIntensity + 0.25);
-      const fireSlider = document.getElementById('fireSlider');
-      fireSlider.value = targetFireIntensity;
-      document.getElementById('fireLevelLabel').textContent = `${Math.round(((targetFireIntensity - 0.25) / 1.25) * 100)}%`;
-
-      if (isSoundOn) {
-        triggerPopSound(1.4);
-        setTimeout(() => triggerPopSound(1.1), 90);
+    function syncWaterTexture() {
+      for (let i = 0; i < TOTAL_CELLS; i++) {
+        const i4 = i * 4;
+        const mNorm = Math.max(0, Math.min(1, waterMass[i] / 1.5));
+        const wNorm = Math.max(0, Math.min(1, (wavePrev[i] / 1.2) + 0.5));
+        fluidTexData[i4] = (mNorm * 255) | 0;
+        fluidTexData[i4 + 1] = (wNorm * 255) | 0;
+        fluidTexData[i4 + 2] = 0;
+        fluidTexData[i4 + 3] = 255;
       }
+      fluidDataTexture.needsUpdate = true;
+    }
+
+    // 画面の奥（Z = -26）からカメラレンズ（Z = 0）へ向かって透明な水球を飛ばす
+    function throwWaterAtLens(targetNdcX, targetNdcY, targetGx, targetGy) {
+      const targetX = targetNdcX * (PLANE_W * 0.5);
+      const targetY = targetNdcY * (PLANE_H * 0.5);
+
+      const radius = 0.34 + Math.random() * 0.2;
+      const geo = new THREE.IcosahedronGeometry(radius, 4);
+      const pos = geo.attributes.position;
+      const seed = Math.random() * 30;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+        const n = 1.0 + Math.sin(vx * 7 + seed) * 0.14 + Math.cos(vy * 7 - seed) * 0.14;
+        pos.setXYZ(i, vx * n, vy * n, vz * n);
+      }
+      geo.computeVertexNormals();
+
+      // 水晶のように透き通った3D水球マテリアル
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: 0xe0f2fe,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.15,
+        roughness: 0.02,
+        metalness: 0.05,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.01,
+        transparent: true,
+        opacity: 0.68
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      const startPos = new THREE.Vector3(
+        targetX * 1.4 + (Math.random() - 0.5) * 3.0,
+        targetY * 1.3 - 1.5 + (Math.random() - 0.5) * 2.0,
+        -26.0
+      );
+      mesh.position.copy(startPos);
+      scene.add(mesh);
+
+      flyingWaterBalls.push({
+        mesh,
+        startPos,
+        targetPos: new THREE.Vector3(targetX, targetY, 0),
+        targetGx,
+        targetGy,
+        progress: 0,
+        speed: 2.85 + Math.random() * 0.45,
+        radius
+      });
     }
 
     // ==========================================
-    // 7. メインアニメーションループ
+    // 5. タッチ＆マウス操作（タップ＝水球発射、スライド＝レンズの水滴を拭き取る）
+    // ==========================================
+    const canvasEl = document.getElementById('waterCanvas');
+    let isPointerDown = false;
+    let pointerDownPos = null;
+    let prevGridPos = null;
+    let hasDragged = false;
+
+    function clientToGridCoords(clientX, clientY) {
+      const u = clientX / window.innerWidth;
+      const v = clientY / window.innerHeight;
+      const gx = u * (GRID_X - 1);
+      const gy = v * (GRID_Y - 1);
+      const ndcX = u * 2 - 1;
+      const ndcY = -(v * 2 - 1);
+      return { gx, gy, ndcX, ndcY };
+    }
+
+    canvasEl.addEventListener('pointerdown', (e) => {
+      if (!isSessionReady) return;
+      isPointerDown = true;
+      hasDragged = false;
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+      const { gx, gy } = clientToGridCoords(e.clientX, e.clientY);
+      prevGridPos = { gx, gy };
+    });
+
+    canvasEl.addEventListener('pointermove', (e) => {
+      if (!isPointerDown || !prevGridPos || !isSessionReady) return;
+
+      if (!hasDragged && pointerDownPos) {
+        const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        if (moveDist > 10) {
+          hasDragged = true;
+        }
+      }
+
+      const { gx, gy } = clientToGridCoords(e.clientX, e.clientY);
+      const dx = gx - prevGridPos.gx;
+      const dy = gy - prevGridPos.gy;
+      const speed = Math.hypot(dx, dy);
+
+      if (speed > 0.08) {
+        const touched = wipeWaterOnLens(gx, gy, dx, dy, 13.0);
+        if (touched > 0.35) {
+          playWaterWipeSound(Math.min(1.4, speed * 0.22));
+        }
+      }
+      prevGridPos = { gx, gy };
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (isPointerDown && isSessionReady && !hasDragged) {
+        const { gx, gy, ndcX, ndcY } = clientToGridCoords(e.clientX, e.clientY);
+        throwWaterAtLens(ndcX, ndcY, gx, gy);
+      }
+      isPointerDown = false;
+      prevGridPos = null;
+      pointerDownPos = null;
+      hasDragged = false;
+    });
+
+    window.addEventListener('pointercancel', () => {
+      isPointerDown = false;
+      prevGridPos = null;
+      pointerDownPos = null;
+      hasDragged = false;
+    });
+
+    canvasEl.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+    canvasEl.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+    window.addEventListener('resize', () => {
+      if (!renderer || !camera) return;
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      updatePlaneDimensions();
+    });
+
+    videoEl.addEventListener('loadedmetadata', () => {
+      updateCameraAspectFit();
+    });
+
+    // ==========================================
+    // 6. メインアニメーションループ
     // ==========================================
     const clock = new THREE.Clock();
 
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(0.05, clock.getDelta());
-      const t = clock.getElapsedTime();
 
-      fireIntensity += (targetFireIntensity - fireIntensity) * 0.05;
+      // 奥から飛翔する3D水球の更新
+      for (let i = flyingWaterBalls.length - 1; i >= 0; i--) {
+        const b = flyingWaterBalls[i];
+        b.progress += dt * b.speed;
+        const p = Math.min(1, b.progress);
 
-      // 炎シェーダー更新
-      for (let i = 0; i < flameMaterials.length; i++) {
-        flameMaterials[i].uniforms.uTime.value = t;
-        flameMaterials[i].uniforms.uIntensity.value = fireIntensity;
-        flamePlanes[i].scale.set(0.85 + fireIntensity * 0.35, 0.75 + fireIntensity * 0.55, 1);
-        flamePlanes[i].position.y = (0.75 + fireIntensity * 0.55) * 1.15;
-      }
+        const easeP = p * (0.65 + 0.35 * p);
+        b.mesh.position.lerpVectors(b.startPos, b.targetPos, easeP);
+        b.mesh.position.y += Math.sin(p * Math.PI) * 1.3;
 
-      // 熾火の脈動
-      const emberPulse = 0.65 + Math.sin(t * 2.5) * 0.25 + fireIntensity * 0.45;
-      logsGroup.children.forEach(group => {
-        const mesh = group.children[0];
-        if (mesh && mesh.userData.barkMaterial) {
-          mesh.userData.barkMaterial.emissiveIntensity = emberPulse;
-        }
-      });
-      if (coalBed) coalBed.material.emissiveIntensity = 0.8 + Math.sin(t * 3.1) * 0.25 + fireIntensity * 0.4;
+        const stretch = 1.0 + Math.sin(p * Math.PI) * 0.5;
+        b.mesh.scale.set(1 / Math.sqrt(stretch), 1 / Math.sqrt(stretch), stretch);
+        b.mesh.rotation.x += dt * 8;
+        b.mesh.rotation.y += dt * 6;
 
-      // 点光源のゆらめき
-      const flicker = Math.sin(t * 14) * 0.18 + Math.cos(t * 23) * 0.12 + Math.sin(t * 7) * 0.15;
-      fireLight.intensity = (2.6 + fireIntensity * 1.8) + flicker;
-      fireLight.position.x = Math.sin(t * 8) * 0.08;
-      fireLight.position.z = Math.cos(t * 9) * 0.08;
+        if (p >= 1.0) {
+          // レンズに命中！「バシャッ！」と水滴・波紋が広がる
+          const gridRadius = 14.0 + b.radius * 18.0;
 
-      // 投入された薪の落下
-      for (let i = fallingLogs.length - 1; i >= 0; i--) {
-        const item = fallingLogs[i];
-        item.vy += 0.015;
-        item.mesh.position.y -= item.vy;
-        item.mesh.rotation.x += 0.018;
-        if (item.mesh.position.y <= item.targetY) {
-          item.mesh.position.y = item.targetY;
-          fallingLogs.splice(i, 1);
-        }
-      }
+          splashWaterOnLens(b.targetGx, b.targetGy, gridRadius, 0.85, 0.65);
 
-      // 焚き火の火の粉更新
-      const posAttr = emberParticles.geometry.attributes.position;
-      const positions = posAttr.array;
-      for (let i = 0; i < emberVelocities.length; i++) {
-        const v = emberVelocities[i];
-        positions[i * 3 + 1] += v.vy * (0.6 + fireIntensity * 0.8);
-        positions[i * 3] += Math.sin(t * v.swaySpeed + v.swayOffset) * 0.008;
-        positions[i * 3 + 2] += Math.cos(t * v.swaySpeed + v.swayOffset) * 0.008;
-        if (positions[i * 3 + 1] > 3.8 + fireIntensity * 1.4) resetEmber(positions, i, false);
-      }
-      posAttr.needsUpdate = true;
+          // 周囲に細かな水しぶき（小さな水滴レンズ）をたくさん飛び散らせる
+          for (let s = 0; s < 14; s++) {
+            const ang = Math.random() * Math.PI * 2;
+            const dist = gridRadius * (0.95 + Math.random() * 0.85);
+            splashWaterOnLens(
+              b.targetGx + Math.cos(ang) * dist,
+              b.targetGy + Math.sin(ang) * dist,
+              2.2 + Math.random() * 2.8,
+              0.6 + Math.random() * 0.3,
+              0.3
+            );
+          }
 
-      // マシュマロ煙パーティクル更新
-      const mSmokeAttr = mallowSmokeParticles.geometry.attributes.position;
-      const mSmokeArr = mSmokeAttr.array;
-      for (let i = 0; i < mallowSmokeVel.length; i++) {
-        const sv = mallowSmokeVel[i];
-        if (sv.life > 0) {
-          sv.life -= dt * 0.9;
-          mSmokeArr[i * 3] += sv.vx * dt;
-          mSmokeArr[i * 3 + 1] += sv.vy * dt;
-          mSmokeArr[i * 3 + 2] += sv.vz * dt;
-          if (sv.life <= 0) mSmokeArr[i * 3 + 1] = -99;
+          playWaterSplashSound(0.85 + b.radius * 0.5);
+
+          scene.remove(b.mesh);
+          b.mesh.geometry.dispose();
+          b.mesh.material.dispose();
+          flyingWaterBalls.splice(i, 1);
         }
       }
-      mSmokeAttr.needsUpdate = true;
 
-      // 高度マシュマロ物理＆落下剛体ステップ実行
-      stepMarshmallowPhysics(dt, t);
-      updateDroppedMallows(dt);
+      stepWaterLensSimulation();
+      stepWaterLensSimulation();
+      syncWaterTexture();
 
       renderer.render(scene, camera);
     }
 
-    window.onload = function () {
-      initGame3D();
-      animate();
-    };
+    // 最初の「開始（カメラと音を有効化）」ボタン処理
+    const permissionGate = document.getElementById('permissionGate');
+    const enableBtn = document.getElementById('enableBtn');
+    const gateNote = document.getElementById('gateNote');
 
-    // ==========================================
-    // 8. UIボタン＆スライダー制御
-    // ==========================================
-    document.getElementById('eatBtn').addEventListener('click', eatCurrentMarshmallow);
-    document.getElementById('spinBtn').addEventListener('click', () => {
-      stickPhysics.rollVelocity += 0.35;
-    });
-    document.getElementById('addLogBtn').addEventListener('click', throwNewLog);
+    enableBtn.addEventListener('click', async () => {
+      enableBtn.disabled = true;
+      gateNote.textContent = 'カメラを起動しています...';
 
-    const soundBtn = document.getElementById('soundBtn');
-    const soundIcon = document.getElementById('soundIcon');
-    const soundText = document.getElementById('soundText');
+      initAndUnlockAudio();
+      await setupCameraStream();
 
-    soundBtn.addEventListener('click', () => {
-      initAudio();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      isSoundOn = !isSoundOn;
-      if (isSoundOn) {
-        masterGain.gain.setTargetAtTime(parseFloat(document.getElementById('volSlider').value), audioCtx.currentTime, 0.1);
-        soundIcon.textContent = '🔥';
-        soundText.textContent = '音 ON';
-        soundBtn.classList.add('active');
-        triggerPopSound(1.0);
-        clearTimeout(crackleTimer);
-        (function restartCrackle() {
-          if (!isSoundOn) return;
-          const firePower = parseFloat(document.getElementById('fireSlider').value);
-          crackleTimer = setTimeout(() => {
-            if (isSoundOn) triggerPopSound(firePower);
-            restartCrackle();
-          }, (90 + Math.random() * 520) / Math.max(0.4, firePower));
-        })();
-      } else {
-        masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.15);
-        soundIcon.textContent = '🔇';
-        soundText.textContent = '焚き火音';
-        soundBtn.classList.remove('active');
-        clearTimeout(crackleTimer);
+      if (!renderer) {
+        initScene();
+        animate();
       }
-    });
 
-    const fireSlider = document.getElementById('fireSlider');
-    const fireLevelLabel = document.getElementById('fireLevelLabel');
-    fireSlider.addEventListener('input', () => {
-      targetFireIntensity = parseFloat(fireSlider.value);
-      const pct = Math.round(((targetFireIntensity - 0.25) / 1.25) * 100);
-      fireLevelLabel.textContent = `${pct}%`;
-    });
-
-    const volSlider = document.getElementById('volSlider');
-    const volLabel = document.getElementById('volLabel');
-    volSlider.addEventListener('input', () => {
-      const vol = parseFloat(volSlider.value);
-      volLabel.textContent = `${Math.round(vol * 100)}%`;
-      if (masterGain && isSoundOn) {
-        masterGain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.05);
-      }
+      isSessionReady = true;
+      permissionGate.classList.add('dismissed');
     });
   </script>
 </body>
